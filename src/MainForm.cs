@@ -49,6 +49,7 @@ namespace NumeradorWord
         private ModernButton _btnSelNone;
         private ModernButton _btnSelInvert;
         private NumericUpDown _numFromPage;
+        private ComboBox _cmbParity;
         private ModernButton _btnApplyFrom;
         private TextBox _txtRange;
         private ModernButton _btnApplyRange;
@@ -204,8 +205,8 @@ namespace NumeradorWord
             _toolsMenu.Items.Add("Preset TCC/ABNT...", null, (s, e) => PromptAcademicPreset());
             _toolsMenu.Items.Add("Estilo ABNT (cabeçalho à direita, Arial 10)", null, (s, e) => ApplyAbntStylePreset());
             _toolsMenu.Items.Add(new ToolStripSeparator());
-            _toolsMenu.Items.Add("Marcar apenas páginas ímpares", null, (s, e) => SelectParity(true));
-            _toolsMenu.Items.Add("Marcar apenas páginas pares", null, (s, e) => SelectParity(false));
+            _toolsMenu.Items.Add("Marcar apenas páginas ímpares", null, (s, e) => SelectParity(PageParity.Odd));
+            _toolsMenu.Items.Add("Marcar apenas páginas pares", null, (s, e) => SelectParity(PageParity.Even));
             _toolsMenu.Items.Add(new ToolStripSeparator());
             _documentMenuItems.Add(_toolsMenu.Items.Add("Recarregar documento (F5)", null, (s, e) => ReloadDocument()));
             _documentMenuItems.Add(_toolsMenu.Items.Add("Salvar Word... (Ctrl+S)", null, (s, e) => ApplyAndSave()));
@@ -490,13 +491,23 @@ namespace NumeradorWord
                 Font = new Font("Segoe UI", 9f),
                 Margin = new Padding(0, S(3), S(4), 0)
             };
+            _cmbParity = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = S(82),
+                Font = new Font("Segoe UI", 9f),
+                Margin = new Padding(0, S(3), S(4), 0)
+            };
+            _cmbParity.Items.AddRange(new object[] { "Todas", "Pares", "Ímpares" }); // ordem de PageParity
+            _cmbParity.SelectedIndex = 0;
             _btnApplyFrom = CreateQuickBtn("OK");
             _btnApplyFrom.Margin = new Padding(0, S(1), 0, 0);
             _btnApplyFrom.Click += (s, e) => SelectFromPage((int)_numFromPage.Value);
-            grpFrom.Controls.AddRange(new Control[] { lblFrom, _numFromPage, _btnApplyFrom });
-            const string fromTip = "Marca da página informada até o fim e desmarca as anteriores.";
+            grpFrom.Controls.AddRange(new Control[] { lblFrom, _numFromPage, _cmbParity, _btnApplyFrom });
+            const string fromTip = "Marca da página informada até o fim (todas, pares ou ímpares) e desmarca as anteriores.";
             _toolTip.SetToolTip(lblFrom, fromTip);
             _toolTip.SetToolTip(_numFromPage, fromTip);
+            _toolTip.SetToolTip(_cmbParity, fromTip);
             _toolTip.SetToolTip(_btnApplyFrom, fromTip);
 
             // Group: "Intervalo: [3-8, 10] [OK]" kept together on wrap
@@ -571,9 +582,9 @@ namespace NumeradorWord
                 Padding = new Padding(S(8), S(6), S(8), S(6)),
                 SelectionBackColor = Color.White,
                 SelectionForeColor = AppTheme.TextSecondary,
-                WrapMode = DataGridViewTriState.False
+                WrapMode = DataGridViewTriState.True
             };
-            _gridPages.ColumnHeadersHeight = S(38);
+            _gridPages.ColumnHeadersHeight = S(50);
             _gridPages.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             _gridPages.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
             _gridPages.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCells;
@@ -643,7 +654,7 @@ namespace NumeradorWord
             var colCharsWith = new DataGridViewTextBoxColumn
             {
                 Name = "ColCharsWith",
-                HeaderText = "Com espaço",
+                HeaderText = "Caracteres\ncom espaço",
                 Width = S(104),
                 MinimumWidth = S(94),
                 ReadOnly = true,
@@ -659,7 +670,7 @@ namespace NumeradorWord
             var colCharsNo = new DataGridViewTextBoxColumn
             {
                 Name = "ColCharsNo",
-                HeaderText = "Sem espaço",
+                HeaderText = "Caracteres\nsem espaço",
                 Width = S(104),
                 MinimumWidth = S(94),
                 ReadOnly = true,
@@ -1327,26 +1338,22 @@ namespace NumeradorWord
             UpdatePreviewAndSummary();
         }
 
-        private void SelectParity(bool oddPages)
+        private void SelectParity(PageParity parity)
         {
-            if (_docInfo == null || _isBusy) return;
-            foreach (WordPageInfo page in _docInfo.Pages)
-            {
-                bool isOdd = (page.PageNumber % 2) == 1;
-                page.IsSelected = oddPages ? isOdd : !isOdd;
-            }
-            SyncGridCheckboxesFromModel();
-            UpdatePreviewAndSummary();
+            _cmbParity.SelectedIndex = (int)parity;
+            SelectFromPage((int)_numFromPage.Value);
         }
 
         private void SelectFromPage(int startPage)
         {
             if (_docInfo == null || _isBusy) return;
             int clamped = Math.Max(1, Math.Min(_docInfo.TotalPages, startPage));
-            foreach (WordPageInfo page in _docInfo.Pages) page.IsSelected = page.PageNumber >= clamped;
+            PageParity parity = (PageParity)_cmbParity.SelectedIndex;
+            int count = NumberingCalculator.SelectFrom(_docInfo.Pages, clamped, parity);
             SyncGridCheckboxesFromModel();
             UpdatePreviewAndSummary();
-            SetStatus("Numerando a partir da página " + clamped + ".");
+            string which = parity == PageParity.Even ? "páginas pares" : (parity == PageParity.Odd ? "páginas ímpares" : "todas as páginas");
+            SetStatus("Marcadas " + which + " a partir da " + clamped + " (" + count + ").");
         }
 
         private void ApplyRangeText(string expression)
@@ -1496,6 +1503,7 @@ namespace NumeradorWord
             try
             {
                 _numStart.Value = 1;
+                _cmbParity.SelectedIndex = 0;
                 _chkOpenAfterSave.Checked = false;
             }
             finally
@@ -1781,8 +1789,8 @@ namespace NumeradorWord
             }
 
             string statsLine = page.WordCount.ToString("N0", ptBr) + " palavras" + Environment.NewLine +
-                               page.CharCount.ToString("N0", ptBr) + " car. (c/ esp.)  •  " +
-                               page.CharCountNoSpaces.ToString("N0", ptBr) + " (s/ esp.)";
+                               page.CharCount.ToString("N0", ptBr) + " caracteres com espaço" + Environment.NewLine +
+                               page.CharCountNoSpaces.ToString("N0", ptBr) + " caracteres sem espaço";
             string excerptBody = !string.IsNullOrWhiteSpace(page.TextPreview)
                 ? page.TextPreview
                 : "(Página em branco ou somente imagens)";
@@ -2101,6 +2109,7 @@ namespace NumeradorWord
             _btnSelNone.Enabled = !_isBusy && hasDoc;
             _btnSelInvert.Enabled = !_isBusy && hasDoc;
             _numFromPage.Enabled = !_isBusy && hasDoc;
+            _cmbParity.Enabled = !_isBusy && hasDoc;
             _btnApplyFrom.Enabled = !_isBusy && hasDoc;
             _txtRange.Enabled = !_isBusy && hasDoc;
             _btnApplyRange.Enabled = !_isBusy && hasDoc;

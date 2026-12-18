@@ -9,6 +9,13 @@ namespace NumeradorWord
         SequentialSelected = 1
     }
 
+    public enum PageParity
+    {
+        All = 0,
+        Even = 1,
+        Odd = 2
+    }
+
     public enum NumberFormatStyle
     {
         Arabic = 0,

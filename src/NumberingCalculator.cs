@@ -90,6 +90,24 @@ namespace NumeradorWord
             }
         }
 
+        /// <summary>
+        /// Marca as páginas a partir de <paramref name="fromPage"/> com a paridade pedida e desmarca as demais.
+        /// Devolve quantas ficaram marcadas.
+        /// </summary>
+        public static int SelectFrom(IList<WordPageInfo> pages, int fromPage, PageParity parity)
+        {
+            int selected = 0;
+            if (pages == null) return selected;
+            foreach (WordPageInfo page in pages)
+            {
+                bool even = page.PageNumber % 2 == 0;
+                page.IsSelected = page.PageNumber >= fromPage &&
+                    (parity == PageParity.All || (parity == PageParity.Even) == even);
+                if (page.IsSelected) selected++;
+            }
+            return selected;
+        }
+
         public static string FormatNumber(
             int value,
             int totalDocPages,

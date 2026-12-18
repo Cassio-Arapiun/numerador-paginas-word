@@ -18,7 +18,7 @@
   - **Caracteres com espaço** e **sem espaço** em colunas dedicadas lado a lado;
   - Prévia do conteúdo de cada página (sem cortar títulos).
 - **Numeração seletiva página por página**:
-  - Caixas de seleção individuais e atalhos rápidos (**Todas**, **Nenhuma**, **Inverter**, **A partir da página X**, **Intervalo personalizado** como `3-8, 10, 12-15`, **Ímpares**, **Pares** e o **Preset TCC/ABNT**);
+  - Caixas de seleção individuais e atalhos rápidos (**Todas**, **Nenhuma**, **Inverter**, **A partir da página X** (todas, pares ou ímpares), **Intervalo personalizado** como `3-8, 10, 12-15`, **Ímpares**, **Pares** e o **Preset TCC/ABNT**);
   - Preferências de numeração lembradas entre execuções e atalhos **Ctrl+O** (abrir) e **Ctrl+S** (salvar);
   - **Modos de contagem**: *Nº Real* (ex.: página 4 exibe `4`) ou *Sequencial* nas páginas marcadas (`1, 2, 3...`) com número inicial personalizável;
   - **Formatos**: `1, 2, 3...`, `Página 1`, `1 / Total`, `Página 1 de Total`, `Página 1 de Marcadas`, Romano (`I, II, III` / `i, ii, iii`), personalizado (prefixo + sufixo) e texto manual opcional por página;
@@ -46,7 +46,7 @@ O projeto usa o compilador C# e o Windows Installer nativos do Windows (`.NET Fr
 # Compilar o executável (com ícone embutido)
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# Executar a suíte de testes unitários (20 testes)
+# Executar a suíte de testes unitários (21 testes)
 powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
 
 # Gerar o instalador Windows (.msi) em dist\NumeradorWord-v1.0.0.msi

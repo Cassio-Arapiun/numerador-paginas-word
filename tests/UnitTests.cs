@@ -30,6 +30,7 @@ namespace NumeradorWord.Tests
             Run("ComputeAssignments_AllUnchecked", Test_ComputeAssignments_AllUnchecked);
 
             Run("UnselectLeadingPages_KeepsOtherChoices", Test_UnselectLeadingPages_KeepsOtherChoices);
+            Run("SelectFrom_ParityCountsFromStartPage", Test_SelectFrom_ParityCountsFromStartPage);
             Run("AppSettings_RoundTripAndFallback", Test_AppSettings_RoundTripAndFallback);
 
             Run("ToRoman_StandardAndBoundaryValues", Test_ToRoman_StandardAndBoundaryValues);
@@ -371,6 +372,16 @@ namespace NumeradorWord.Tests
             AssertTrue(pages[2].IsSelected && !pages[3].IsSelected && pages[4].IsSelected, "Other choices kept");
             NumberingCalculator.UnselectLeadingPages(pages, 99);
             AssertTrue(!pages[4].IsSelected, "Count beyond total is safe");
+        }
+
+        private static void Test_SelectFrom_ParityCountsFromStartPage()
+        {
+            var pages = CreateSamplePages(10);
+            AssertEqual(3, NumberingCalculator.SelectFrom(pages, 6, PageParity.Even), "Even from 6");
+            AssertTrue(!pages[1].IsSelected && !pages[3].IsSelected, "Even pages before 6 stay unchecked");
+            AssertTrue(pages[5].IsSelected && !pages[6].IsSelected && pages[7].IsSelected && pages[9].IsSelected, "6, 8, 10");
+            AssertEqual(2, NumberingCalculator.SelectFrom(pages, 6, PageParity.Odd), "Odd from 6");
+            AssertEqual(5, NumberingCalculator.SelectFrom(pages, 6, PageParity.All), "All from 6");
         }
 
         private static void Test_AppSettings_RoundTripAndFallback()
