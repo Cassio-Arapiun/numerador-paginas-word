@@ -29,6 +29,9 @@ namespace NumeradorWord.Tests
             Run("ComputeAssignments_EmptyAndNullInputs", Test_ComputeAssignments_EmptyAndNullInputs);
             Run("ComputeAssignments_AllUnchecked", Test_ComputeAssignments_AllUnchecked);
 
+            Run("UnselectLeadingPages_KeepsOtherChoices", Test_UnselectLeadingPages_KeepsOtherChoices);
+            Run("AppSettings_RoundTripAndFallback", Test_AppSettings_RoundTripAndFallback);
+
             Run("ToRoman_StandardAndBoundaryValues", Test_ToRoman_StandardAndBoundaryValues);
 
             Run("ParsePageRange_SingleAndMultiRanges", Test_ParsePageRange_SingleAndMultiRanges);
@@ -358,6 +361,59 @@ namespace NumeradorWord.Tests
             catch (NotSupportedException) { threwUnsupported = true; }
             finally { try { File.Delete(tempTxt); } catch { } }
             AssertTrue(threwUnsupported, "Legacy .doc in OpenXML fallback must throw NotSupportedException");
+        }
+
+        private static void Test_UnselectLeadingPages_KeepsOtherChoices()
+        {
+            var pages = CreateSamplePages(5, 1, 2, 3, 5);
+            NumberingCalculator.UnselectLeadingPages(pages, 2);
+            AssertTrue(!pages[0].IsSelected && !pages[1].IsSelected, "Leading pages unchecked");
+            AssertTrue(pages[2].IsSelected && !pages[3].IsSelected && pages[4].IsSelected, "Other choices kept");
+            NumberingCalculator.UnselectLeadingPages(pages, 99);
+            AssertTrue(!pages[4].IsSelected, "Count beyond total is safe");
+        }
+
+        private static void Test_AppSettings_RoundTripAndFallback()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "numword_ut_" + Guid.NewGuid().ToString("N") + ".ini");
+            try
+            {
+                AssertEqual(NumberPosition.Footer, AppSettings.Load(path).Position, "Missing file uses defaults");
+
+                new AppSettings
+                {
+                    Mode = NumberingMode.SequentialSelected,
+                    Position = NumberPosition.Header,
+                    FormatStyle = NumberFormatStyle.Custom,
+                    CustomPrefix = "Fl. = ",
+                    CustomSuffix = " ",
+                    FontName = "Times New Roman",
+                    FontSize = 12,
+                    Bold = true
+                }.Save(path);
+                AppSettings loaded = AppSettings.Load(path);
+                AssertEqual(NumberingMode.SequentialSelected, loaded.Mode);
+                AssertEqual(NumberPosition.Header, loaded.Position);
+                AssertEqual("Fl. = ", loaded.CustomPrefix);
+                AssertEqual(" ", loaded.CustomSuffix);
+                AssertEqual("Times New Roman", loaded.FontName);
+                AssertEqual(12, loaded.FontSize);
+                AssertTrue(loaded.Bold, "Bold restored");
+
+                File.WriteAllText(path, "Mode=999\nPosition=lixo\nFontSize=abc");
+                loaded = AppSettings.Load(path);
+                AssertEqual(NumberingMode.RealPageNumber, loaded.Mode, "Invalid enum");
+                AssertEqual(NumberPosition.Footer, loaded.Position, "Garbage enum");
+                AssertEqual(10, loaded.FontSize, "Garbage size");
+
+                new AppSettings { Remember = false, Bold = true }.Save(path);
+                loaded = AppSettings.Load(path);
+                AssertTrue(!loaded.Remember && !loaded.Bold, "Remember=false keeps defaults");
+            }
+            finally
+            {
+                try { File.Delete(path); } catch { }
+            }
         }
 
         // ==================== UI Instantiation Smoke Tests ====================

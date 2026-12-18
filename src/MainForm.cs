@@ -23,6 +23,10 @@ namespace NumeradorWord
         private Font _fontDisplayMuted;
         private Icon _appIcon;
         private LoadingOverlayControl _loadingOverlay;
+        private const string EmptySummaryText = "Abra um documento .docx, .doc ou .rtf para começar";
+        private ToolStripMenuItem _mnuRemember;
+        private readonly List<ToolStripItem> _documentMenuItems = new List<ToolStripItem>();
+        private bool _highlightRealNumbers;
 
         // Top Bar
         private Panel _topBar;
@@ -88,6 +92,9 @@ namespace NumeradorWord
             _dpi = AppTheme.GetDpiScale(this);
 
             InitializeUi();
+            AppSettings settings = AppSettings.Load(AppSettings.DefaultPath);
+            _mnuRemember.Checked = settings.Remember;
+            ApplySettingsToUi(settings);
             UpdateUiState();
             UpdatePreviewAndSummary();
             LayoutResponsiveWorkspace();
@@ -115,6 +122,12 @@ namespace NumeradorWord
             {
                 LayoutResponsiveWorkspace();
             }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (!e.Cancel) SaveSettings();
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -188,19 +201,20 @@ namespace NumeradorWord
                 Font = new Font("Segoe UI", 9.2f)
             };
 
-            _toolsMenu.Items.Add("Padrão ABNT — Pular Capa e Folha de Rosto (pág. 3+)", null, (s, e) => ApplyAbntSelection(3));
-            _toolsMenu.Items.Add("Padrão ABNT — Pular 3 primeiras páginas (pág. 4+)", null, (s, e) => ApplyAbntSelection(4));
-            _toolsMenu.Items.Add("Estilo ABNT (Cabeçalho à direita, Arial 10)", null, (s, e) => ApplyAbntStylePreset());
+            _toolsMenu.Items.Add("Preset TCC/ABNT...", null, (s, e) => PromptAcademicPreset());
+            _toolsMenu.Items.Add("Estilo ABNT (cabeçalho à direita, Arial 10)", null, (s, e) => ApplyAbntStylePreset());
             _toolsMenu.Items.Add(new ToolStripSeparator());
             _toolsMenu.Items.Add("Marcar apenas páginas ímpares", null, (s, e) => SelectParity(true));
             _toolsMenu.Items.Add("Marcar apenas páginas pares", null, (s, e) => SelectParity(false));
             _toolsMenu.Items.Add(new ToolStripSeparator());
-            _toolsMenu.Items.Add("Recarregar documento (F5)", null, (s, e) => ReloadDocument());
-            _toolsMenu.Items.Add("Salvar como... (Ctrl+Shift+S)", null, (s, e) => ApplyAndSave());
-            _toolsMenu.Items.Add("Exportar para PDF...", null, (s, e) => ExportDocumentToPdf());
-            _toolsMenu.Items.Add("Remover numeração do documento", null, (s, e) => PromptRemoveNumbering());
+            _documentMenuItems.Add(_toolsMenu.Items.Add("Recarregar documento (F5)", null, (s, e) => ReloadDocument()));
+            _documentMenuItems.Add(_toolsMenu.Items.Add("Salvar Word... (Ctrl+S)", null, (s, e) => ApplyAndSave()));
+            _documentMenuItems.Add(_toolsMenu.Items.Add("Exportar PDF...", null, (s, e) => ExportDocumentToPdf()));
+            _documentMenuItems.Add(_toolsMenu.Items.Add("Remover numeração do documento", null, (s, e) => PromptRemoveNumbering()));
             _toolsMenu.Items.Add(new ToolStripSeparator());
-            _toolsMenu.Items.Add("Redefinir configurações", null, (s, e) => ResetSettings());
+            _mnuRemember = new ToolStripMenuItem("Lembrar configurações") { CheckOnClick = true, Checked = true };
+            _toolsMenu.Items.Add(_mnuRemember);
+            _toolsMenu.Items.Add("Restaurar configurações padrão", null, (s, e) => ResetSettings());
             _toolsMenu.Items.Add("Sobre...", null, (s, e) => ShowAboutDialog());
         }
 
@@ -237,7 +251,7 @@ namespace NumeradorWord
 
             _btnOpen = new ModernButton
             {
-                Text = "Abrir Word",
+                Text = "Abrir documento",
                 Variant = ButtonVariant.Primary,
                 BorderRadius = S(7),
                 HorizontalPad = 16,
@@ -247,6 +261,7 @@ namespace NumeradorWord
             };
             _btnOpen.FitToText(_dpi, 36);
             _btnOpen.Click += (s, e) => PromptOpenDocument();
+            _toolTip.SetToolTip(_btnOpen, "Abrir um documento .docx, .doc ou .rtf (Ctrl+O)");
 
             var titleStack = new Panel
             {
@@ -267,7 +282,7 @@ namespace NumeradorWord
             };
             _lblFileSummary = new Label
             {
-                Text = "Abra um documento .docx ou .doc para começar",
+                Text = EmptySummaryText,
                 Font = new Font("Segoe UI", 8.5f),
                 ForeColor = AppTheme.TextSecondary,
                 Dock = DockStyle.Fill,
@@ -479,6 +494,10 @@ namespace NumeradorWord
             _btnApplyFrom.Margin = new Padding(0, S(1), 0, 0);
             _btnApplyFrom.Click += (s, e) => SelectFromPage((int)_numFromPage.Value);
             grpFrom.Controls.AddRange(new Control[] { lblFrom, _numFromPage, _btnApplyFrom });
+            const string fromTip = "Marca da página informada até o fim e desmarca as anteriores.";
+            _toolTip.SetToolTip(lblFrom, fromTip);
+            _toolTip.SetToolTip(_numFromPage, fromTip);
+            _toolTip.SetToolTip(_btnApplyFrom, fromTip);
 
             // Group: "Intervalo: [3-8, 10] [OK]" kept together on wrap
             var grpRange = new FlowLayoutPanel
@@ -504,7 +523,9 @@ namespace NumeradorWord
                 Font = new Font("Segoe UI", 9f),
                 Margin = new Padding(0, S(3), S(4), 0)
             };
-            _toolTip.SetToolTip(_txtRange, "Ex: 3-8, 10, 12-15 (pressione Enter)");
+            const string rangeTip = "Páginas a numerar, por exemplo: 3-8, 10, 12-15. As demais serão desmarcadas.";
+            _toolTip.SetToolTip(lblRange, rangeTip);
+            _toolTip.SetToolTip(_txtRange, rangeTip + " Pressione Enter para aplicar.");
             _txtRange.KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Enter)
@@ -517,6 +538,7 @@ namespace NumeradorWord
             _btnApplyRange.Margin = new Padding(0, S(1), 0, 0);
             _btnApplyRange.Click += (s, e) => ApplyRangeText(_txtRange.Text);
             grpRange.Controls.AddRange(new Control[] { lblRange, _txtRange, _btnApplyRange });
+            _toolTip.SetToolTip(_btnApplyRange, "Marca somente as páginas do intervalo digitado.");
 
             _quickFlow.Controls.AddRange(new Control[] { _btnSelAll, _btnSelNone, _btnSelInvert, grpFrom, grpRange });
             _quickBarHost.Controls.Add(_quickFlow);
@@ -750,7 +772,7 @@ namespace NumeradorWord
 
             _chkOpenAfterSave = new CheckBox
             {
-                Text = "Abrir no Word após salvar",
+                Text = "Abrir arquivo após salvar",
                 Checked = false,
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8.9f),
@@ -781,6 +803,7 @@ namespace NumeradorWord
                 Margin = new Padding(0, 0, S(6), 0)
             };
             _btnApplySave.Click += (s, e) => ApplyAndSave();
+            _toolTip.SetToolTip(_btnApplySave, "Salvar o documento numerado (Ctrl+S)");
 
             _btnExportPdf = new ModernButton
             {
@@ -948,6 +971,9 @@ namespace NumeradorWord
                 Margin = new Padding(0, 0, S(8), 0)
             };
             _segMode.SelectedIndexChanged += OnOptionChanged;
+            _toolTip.SetToolTip(_segMode,
+                "Nº Real: cada página marcada mostra sua posição no documento (a página 4 exibe 4).\n" +
+                "Sequencial: numera só as páginas marcadas, em ordem (1, 2, 3...).");
 
             _numStart = new NumericUpDown
             {
@@ -958,7 +984,7 @@ namespace NumeradorWord
                 Font = new Font("Segoe UI", 9.2f),
                 Margin = new Padding(0, S(2), 0, 0)
             };
-            _toolTip.SetToolTip(_numStart, "Número inicial");
+            _toolTip.SetToolTip(_numStart, "Número inicial. Em Nº Real, desloca a numeração (com 5, a página 1 exibe 5).");
             _numStart.ValueChanged += OnOptionChanged;
 
             row.Controls.Add(_segMode, 0, 0);
@@ -1171,8 +1197,8 @@ namespace NumeradorWord
             if (_isBusy) return;
             using (var ofd = new OpenFileDialog())
             {
-                ofd.Title = "Selecionar Documento Word";
-                ofd.Filter = "Documentos do Word (*.docx;*.doc;*.rtf)|*.docx;*.doc;*.rtf|Todos os arquivos (*.*)|*.*";
+                ofd.Title = "Abrir documento";
+                ofd.Filter = "Documentos (*.docx;*.doc;*.rtf)|*.docx;*.doc;*.rtf|Todos os arquivos (*.*)|*.*";
                 if (ofd.ShowDialog(this) == DialogResult.OK)
                 {
                     LoadDocumentAsync(ofd.FileName);
@@ -1216,10 +1242,10 @@ namespace NumeradorWord
                 {
                     SafeInvoke(() =>
                     {
-                        SetBusy(false, "Falha ao abrir documento.");
+                        SetBusy(false, "Falha ao abrir documento.", true);
                         MessageBox.Show(
                             this,
-                            "Não foi possível ler o documento Word.\n\nDetalhes: " + ex.Message,
+                            "Não foi possível abrir o documento.\n\nDetalhes: " + ex.Message,
                             "Erro ao Abrir",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Error);
@@ -1243,7 +1269,7 @@ namespace NumeradorWord
                 if (!hasDoc)
                 {
                     _lblFileName.Text = "Numerador de Páginas Word";
-                    _lblFileSummary.Text = "Abra um documento .docx ou .doc para começar";
+                    _lblFileSummary.Text = EmptySummaryText;
                     return;
                 }
 
@@ -1320,7 +1346,7 @@ namespace NumeradorWord
             foreach (WordPageInfo page in _docInfo.Pages) page.IsSelected = page.PageNumber >= clamped;
             SyncGridCheckboxesFromModel();
             UpdatePreviewAndSummary();
-            _lblStatus.Text = "Numerando a partir da página " + clamped + ".";
+            SetStatus("Numerando a partir da página " + clamped + ".");
         }
 
         private void ApplyRangeText(string expression)
@@ -1337,13 +1363,106 @@ namespace NumeradorWord
             foreach (WordPageInfo page in _docInfo.Pages) page.IsSelected = selectedSet.Contains(page.PageNumber);
             SyncGridCheckboxesFromModel();
             UpdatePreviewAndSummary();
-            _lblStatus.Text = "Intervalo aplicado: " + selectedSet.Count + " página(s).";
+            SetStatus("Intervalo aplicado: " + selectedSet.Count + " página(s).");
         }
 
-        private void ApplyAbntSelection(int firstNumberedPage)
+        private void PromptAcademicPreset()
         {
-            ApplyAbntStylePreset();
-            if (_docInfo != null) SelectFromPage(firstNumberedPage);
+            if (_isBusy) return;
+
+            bool hasDoc = _docInfo != null;
+            int skipCount;
+            using (var dlg = new Form())
+            {
+                dlg.Text = "Preset TCC/ABNT";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.ShowInTaskbar = false;
+                dlg.BackColor = Color.White;
+                dlg.ClientSize = new Size(S(440), S(232));
+                dlg.Font = new Font("Segoe UI", 9.2f);
+
+                var lblInfo = new Label
+                {
+                    Text = "Ao aplicar, a numeração passa a ser:\nNº Real, começando em 1, no rodapé, alinhada à direita.\n" +
+                           "Formato e fonte não mudam.",
+                    Left = S(18), Top = S(14), Width = S(404), Height = S(64), ForeColor = AppTheme.TextPrimary
+                };
+                var chkSkip = new CheckBox
+                {
+                    Text = "Desmarcar as primeiras páginas (capa e pré-textuais):",
+                    Left = S(18), Top = S(86), Width = S(340), Height = S(26),
+                    Checked = hasDoc && _docInfo.TotalPages > 1,
+                    Enabled = hasDoc && _docInfo.TotalPages > 1
+                };
+                var numSkip = new NumericUpDown
+                {
+                    Minimum = 1,
+                    Maximum = hasDoc ? Math.Max(1, _docInfo.TotalPages - 1) : 1,
+                    Value = 1,
+                    Left = S(362), Top = S(88), Width = S(60),
+                    Enabled = chkSkip.Checked
+                };
+                chkSkip.CheckedChanged += (s, e) => numSkip.Enabled = chkSkip.Checked;
+
+                var lblNote = new Label
+                {
+                    Text = hasDoc
+                        ? "1 = só a capa. As marcações das demais páginas são mantidas."
+                        : "Abra um documento para escolher as páginas sem número.",
+                    Left = S(18), Top = S(120), Width = S(404), Height = S(40), ForeColor = AppTheme.TextSecondary
+                };
+
+                var btnCancel = new ModernButton { Text = "Cancelar", Variant = ButtonVariant.Secondary };
+                btnCancel.FitToText(_dpi, 32, 86);
+                btnCancel.Location = new Point(S(422) - btnCancel.Width, S(180));
+                btnCancel.Click += (s, e) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+                var btnOk = new ModernButton { Text = "Aplicar", Variant = ButtonVariant.Primary };
+                btnOk.FitToText(_dpi, 32, 86);
+                btnOk.Location = new Point(btnCancel.Left - S(8) - btnOk.Width, S(180));
+                btnOk.Click += (s, e) => { dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+
+                dlg.Controls.AddRange(new Control[] { lblInfo, chkSkip, numSkip, lblNote, btnOk, btnCancel });
+                dlg.KeyPreview = true;
+                dlg.KeyDown += (s, e) =>
+                {
+                    if (e.KeyCode == Keys.Enter) { dlg.DialogResult = DialogResult.OK; dlg.Close(); }
+                    else if (e.KeyCode == Keys.Escape) { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); }
+                };
+
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                skipCount = chkSkip.Checked ? (int)numSkip.Value : 0;
+            }
+
+            ApplyAcademicPreset(skipCount);
+        }
+
+        private void ApplyAcademicPreset(int skipCount)
+        {
+            _suppressEvents = true;
+            try
+            {
+                _segMode.SelectedIndex = (int)NumberingMode.RealPageNumber;
+                _numStart.Value = 1;
+                _segPosition.SelectedIndex = (int)NumberPosition.Footer;
+                _segAlign.SelectedIndex = (int)HorizontalAlign.Right;
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
+
+            if (_docInfo != null && skipCount > 0)
+            {
+                NumberingCalculator.UnselectLeadingPages(_docInfo.Pages, skipCount);
+                SyncGridCheckboxesFromModel();
+            }
+            UpdatePreviewAndSummary();
+            SetStatus("Preset TCC/ABNT aplicado" +
+                (skipCount > 0 ? " (" + skipCount + " página(s) inicial(is) sem número)." : "."));
         }
 
         private void ApplyAbntStylePreset()
@@ -1367,26 +1486,16 @@ namespace NumeradorWord
                 _suppressEvents = false;
             }
             UpdatePreviewAndSummary();
-            _lblStatus.Text = "Padrão ABNT aplicado (Cabeçalho à direita, Arial 10).";
+            SetStatus("Padrão ABNT aplicado (Cabeçalho à direita, Arial 10).");
         }
 
         private void ResetSettings()
         {
+            ApplySettingsToUi(new AppSettings());
             _suppressEvents = true;
             try
             {
-                _segMode.SelectedIndex = 0;
                 _numStart.Value = 1;
-                _cmbFormat.SelectedIndex = 0;
-                _txtPrefix.Text = "Pág. ";
-                _txtSuffix.Text = "";
-                _pnlCustomFormat.Visible = false;
-                _segPosition.SelectedIndex = 1;
-                _segAlign.SelectedIndex = 2;
-                _cmbFont.SelectedIndex = 0;
-                _numFontSize.Value = 10;
-                _btnBold.IsToggleActive = false;
-                _btnItalic.IsToggleActive = false;
                 _chkOpenAfterSave.Checked = false;
             }
             finally
@@ -1394,7 +1503,49 @@ namespace NumeradorWord
                 _suppressEvents = false;
             }
             UpdatePreviewAndSummary();
-            _lblStatus.Text = "Configurações redefinidas.";
+            SetStatus("Configurações padrão restauradas.");
+        }
+
+        private void ApplySettingsToUi(AppSettings settings)
+        {
+            _suppressEvents = true;
+            try
+            {
+                _segMode.SelectedIndex = (int)settings.Mode;
+                _segPosition.SelectedIndex = (int)settings.Position;
+                _segAlign.SelectedIndex = (int)settings.Alignment;
+                _cmbFormat.SelectedIndex = (int)settings.FormatStyle;
+                _pnlCustomFormat.Visible = settings.FormatStyle == NumberFormatStyle.Custom;
+                _txtPrefix.Text = settings.CustomPrefix;
+                _txtSuffix.Text = settings.CustomSuffix;
+                _cmbFont.SelectedIndex = Math.Max(0, _cmbFont.Items.IndexOf(settings.FontName));
+                _numFontSize.Value = Math.Max(_numFontSize.Minimum, Math.Min(_numFontSize.Maximum, settings.FontSize));
+                _btnBold.IsToggleActive = settings.Bold;
+                _btnItalic.IsToggleActive = settings.Italic;
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
+        }
+
+        private void SaveSettings()
+        {
+            NumberingOptions opts = ReadOptionsFromUi();
+            new AppSettings
+            {
+                Remember = _mnuRemember.Checked,
+                Mode = opts.Mode,
+                Position = opts.Position,
+                Alignment = opts.Alignment,
+                FormatStyle = opts.FormatStyle,
+                CustomPrefix = opts.CustomPrefix,
+                CustomSuffix = opts.CustomSuffix,
+                FontName = opts.FontName,
+                FontSize = (int)opts.FontSize,
+                Bold = opts.Bold,
+                Italic = opts.Italic
+            }.Save(AppSettings.DefaultPath);
         }
 
         private int GetSelectedRowIndex()
@@ -1459,6 +1610,8 @@ namespace NumeradorWord
                 {
                     _gridPages.Rows[i].Cells["ColCheck"].Value = _docInfo.Pages[i].IsSelected;
                 }
+                // A caixa em foco fica em modo de edição e não redesenha sozinha.
+                if (_gridPages.CurrentCell is DataGridViewCheckBoxCell) _gridPages.RefreshEdit();
             }
             finally
             {
@@ -1513,6 +1666,10 @@ namespace NumeradorWord
             if (e.ColumnIndex == 6)
             {
                 bool numbered = e.RowIndex < _assignments.Count && _assignments[e.RowIndex].IsNumbered;
+                if (numbered && _highlightRealNumbers)
+                {
+                    e.CellStyle.BackColor = AppTheme.PrimarySoftBg;
+                }
                 if (numbered)
                 {
                     e.CellStyle.ForeColor = AppTheme.PrimaryHover;
@@ -1534,7 +1691,7 @@ namespace NumeradorWord
             {
                 _assignments = new List<PageNumberAssignment>();
                 _lblFileName.Text = "Numerador de Páginas Word";
-                _lblFileSummary.Text = "Abra um documento .docx ou .doc para começar";
+                _lblFileSummary.Text = EmptySummaryText;
                 _lblPreviewTitle.Text = "Prévia da página";
                 _pillPreviewValue.Text = "Sem documento";
                 _pillPreviewValue.PillBackColor = Color.FromArgb(241, 245, 249);
@@ -1548,12 +1705,24 @@ namespace NumeradorWord
             _assignments = NumberingCalculator.ComputeAssignments(_docInfo.Pages, opts);
 
             int selectedCount = 0;
+            _highlightRealNumbers = opts.Mode == NumberingMode.RealPageNumber &&
+                                    _docInfo.Pages.Exists(p => !p.IsSelected);
+            string realTip = !_highlightRealNumbers ? string.Empty
+                : "Nº Real: a página mantém o número da sua posição no documento" +
+                  (opts.StartNumber > 1 ? " (somado ao início " + opts.StartNumber + ")" : "") +
+                  ", mesmo com páginas desmarcadas.";
+            DataGridViewColumn colDisplay = _gridPages.Columns["ColDisplay"];
+            colDisplay.HeaderText = _highlightRealNumbers ? "Exibirá ⓘ" : "Exibirá";
+            colDisplay.HeaderCell.ToolTipText = realTip;
+            colDisplay.HeaderCell.Style.ForeColor = _highlightRealNumbers ? AppTheme.PrimaryHover : AppTheme.TextSecondary;
             _suppressEvents = true;
             try
             {
                 for (int i = 0; i < _assignments.Count && i < _gridPages.Rows.Count; i++)
                 {
                     PageNumberAssignment a = _assignments[i];
+                    bool isCustom = !string.IsNullOrWhiteSpace(_docInfo.Pages[i].CustomOverride);
+                    _gridPages.Rows[i].Cells["ColDisplay"].ToolTipText = a.IsNumbered && !isCustom ? realTip : string.Empty;
                     if (a.IsNumbered)
                     {
                         selectedCount++;
@@ -1665,7 +1834,8 @@ namespace NumeradorWord
             using (var sfd = new SaveFileDialog())
             {
                 sfd.Title = "Escolher onde salvar o documento numerado";
-                sfd.Filter = "Documento Word (*.docx)|*.docx|Documento Word 97-2003 (*.doc)|*.doc";
+                sfd.Filter = SaveFilter;
+                sfd.FilterIndex = SaveFilterIndex(_docInfo.FilePath);
                 sfd.InitialDirectory = Path.GetDirectoryName(_docInfo.FilePath);
                 sfd.FileName = Path.GetFileName(NumberingCalculator.BuildDefaultOutputPath(_docInfo.FilePath));
                 sfd.OverwritePrompt = true;
@@ -1699,7 +1869,7 @@ namespace NumeradorWord
                 {
                     SafeInvoke(() =>
                     {
-                        SetBusy(false, "Erro ao aplicar numeração.");
+                        SetBusy(false, "Erro ao aplicar numeração.", true);
                         MessageBox.Show(
                             this,
                             "Não foi possível salvar o documento.\nVerifique se o arquivo de destino não está aberto no Word.\n\nDetalhes: " + ex.Message,
@@ -1709,6 +1879,15 @@ namespace NumeradorWord
                     });
                 }
             });
+        }
+
+        private const string SaveFilter =
+            "Documento Word (*.docx)|*.docx|Documento Word 97-2003 (*.doc)|*.doc|Formato Rich Text (*.rtf)|*.rtf";
+
+        private static int SaveFilterIndex(string sourcePath)
+        {
+            string ext = Path.GetExtension(sourcePath).ToLowerInvariant();
+            return ext == ".doc" ? 2 : (ext == ".rtf" ? 3 : 1);
         }
 
         private void PromptRemoveNumbering()
@@ -1732,7 +1911,8 @@ namespace NumeradorWord
             using (var sfd = new SaveFileDialog())
             {
                 sfd.Title = "Escolher onde salvar o documento sem numeração";
-                sfd.Filter = "Documento Word (*.docx)|*.docx|Documento Word 97-2003 (*.doc)|*.doc";
+                sfd.Filter = SaveFilter;
+                sfd.FilterIndex = SaveFilterIndex(_docInfo.FilePath);
                 sfd.InitialDirectory = Path.GetDirectoryName(_docInfo.FilePath);
                 sfd.FileName = Path.GetFileNameWithoutExtension(_docInfo.FilePath) + "_sem_numeracao" + Path.GetExtension(_docInfo.FilePath);
                 sfd.OverwritePrompt = true;
@@ -1752,8 +1932,8 @@ namespace NumeradorWord
 
                     SafeInvoke(() =>
                     {
-                        SetAllSelection(false);
                         SetBusy(false, result.Message);
+                        SetAllSelection(false); // só depois de liberar: é ignorado durante a operação
                         ShowSuccessDialog("Numeração removida", result.Message, result.OutputPath);
                     });
                 }
@@ -1761,7 +1941,7 @@ namespace NumeradorWord
                 {
                     SafeInvoke(() =>
                     {
-                        SetBusy(false, "Erro ao remover numeração.");
+                        SetBusy(false, "Erro ao remover numeração.", true);
                         MessageBox.Show(this, "Erro ao remover numeração:\n" + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     });
                 }
@@ -1800,11 +1980,12 @@ namespace NumeradorWord
                             sourcePath, tempDocx, pagesSnapshot, opts, true,
                             (cur, max, msg) => ReportProgress(cur, msg));
 
-                        if (!string.IsNullOrEmpty(res.PdfPath) && File.Exists(res.PdfPath))
+                        if (string.IsNullOrEmpty(res.PdfPath) || !File.Exists(res.PdfPath))
                         {
-                            File.Copy(res.PdfPath, pdfTarget, true);
-                            try { File.Delete(res.PdfPath); } catch { }
+                            throw new IOException("O Microsoft Word não gerou o arquivo PDF.");
                         }
+                        File.Copy(res.PdfPath, pdfTarget, true);
+                        try { File.Delete(res.PdfPath); } catch { }
                         try { File.Delete(tempDocx); } catch { }
 
                         SafeInvoke(() =>
@@ -1822,7 +2003,7 @@ namespace NumeradorWord
                         try { File.Delete(tempDocx); } catch { }
                         SafeInvoke(() =>
                         {
-                            SetBusy(false, "Erro ao exportar PDF.");
+                            SetBusy(false, "Erro ao exportar PDF.", true);
                             MessageBox.Show(this, "Erro ao exportar PDF:\n" + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         });
                     }
@@ -1868,10 +2049,16 @@ namespace NumeradorWord
 
         // ==================== UI Helpers ====================
 
-        private void SetBusy(bool busy, string message)
+        private void SetStatus(string message, bool isError = false)
+        {
+            _lblStatus.ForeColor = isError ? Color.FromArgb(185, 28, 28) : AppTheme.TextMuted;
+            _lblStatus.Text = message;
+        }
+
+        private void SetBusy(bool busy, string message, bool isError = false)
         {
             _isBusy = busy;
-            _lblStatus.Text = message;
+            SetStatus(message, isError);
             _progressBar.Visible = busy;
             if (!busy) _progressBar.Value = 0;
             Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
@@ -1897,7 +2084,7 @@ namespace NumeradorWord
             {
                 int clamped = Math.Max(0, Math.Min(100, percent));
                 _progressBar.Value = clamped;
-                _lblStatus.Text = message;
+                SetStatus(message);
                 if (_loadingOverlay != null && _loadingOverlay.Visible)
                 {
                     _loadingOverlay.UpdateLoading(clamped, message);
@@ -1920,6 +2107,7 @@ namespace NumeradorWord
             _gridPages.Enabled = !_isBusy && hasDoc;
             _btnApplySave.Enabled = !_isBusy && hasDoc;
             _btnExportPdf.Enabled = !_isBusy && hasDoc;
+            foreach (ToolStripItem item in _documentMenuItems) item.Enabled = !_isBusy && hasDoc;
         }
 
         private ModernButton CreateQuickBtn(string text)

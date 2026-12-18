@@ -80,6 +80,16 @@ namespace NumeradorWord
             return result;
         }
 
+        /// <summary>Desmarca as primeiras <paramref name="count"/> páginas sem alterar as demais.</summary>
+        public static void UnselectLeadingPages(IList<WordPageInfo> pages, int count)
+        {
+            if (pages == null) return;
+            for (int i = 0; i < pages.Count && i < count; i++)
+            {
+                pages[i].IsSelected = false;
+            }
+        }
+
         public static string FormatNumber(
             int value,
             int totalDocPages,

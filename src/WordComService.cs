@@ -30,6 +30,9 @@ namespace NumeradorWord
         private const int wdAlignParagraphCenter = 1;
         private const int wdAlignParagraphRight = 2;
         private const int wdExportFormatPDF = 17;
+        private const int wdFormatDocument97 = 0;
+        private const int wdFormatRtf = 6;
+        private const int wdFormatXmlDocument = 12;
 
         public static bool IsWordInstalled()
         {
@@ -190,16 +193,7 @@ namespace NumeradorWord
             string fullSource = Path.GetFullPath(sourcePath);
             string fullOutput = Path.GetFullPath(outputPath);
 
-            bool sameFile = string.Equals(fullSource, fullOutput, StringComparison.OrdinalIgnoreCase);
-            if (!sameFile)
-            {
-                string outDir = Path.GetDirectoryName(fullOutput);
-                if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir))
-                {
-                    Directory.CreateDirectory(outDir);
-                }
-                File.Copy(fullSource, fullOutput, true);
-            }
+            string workingPath = PrepareWorkingCopy(fullSource, fullOutput);
 
             List<PageNumberAssignment> assignments = NumberingCalculator.ComputeAssignments(pages, options);
             var numbered = new List<PageNumberAssignment>();
@@ -221,7 +215,7 @@ namespace NumeradorWord
                 wordApp.ScreenUpdating = false;
 
                 doc = wordApp.Documents.Open(
-                    FileName: fullOutput,
+                    FileName: workingPath,
                     ConfirmConversions: false,
                     ReadOnly: false,
                     AddToRecentFiles: false,
@@ -385,7 +379,7 @@ namespace NumeradorWord
                 if (onProgress != null) onProgress(85, 100, "Atualizando campos e salvando documento...");
 
                 doc.Repaginate();
-                doc.Save();
+                SaveToOutput(doc, workingPath, fullOutput);
 
                 string pdfPath = null;
                 if (exportPdfToo)
@@ -412,6 +406,7 @@ namespace NumeradorWord
             finally
             {
                 CloseWordQuietly(doc, wordApp);
+                DeleteWorkingCopy(workingPath, fullOutput);
             }
         }
 
@@ -436,10 +431,7 @@ namespace NumeradorWord
             string fullSource = Path.GetFullPath(sourcePath);
             string fullOutput = Path.GetFullPath(outputPath);
 
-            if (!string.Equals(fullSource, fullOutput, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Copy(fullSource, fullOutput, true);
-            }
+            string workingPath = PrepareWorkingCopy(fullSource, fullOutput);
 
             dynamic wordApp = null;
             dynamic doc = null;
@@ -454,7 +446,7 @@ namespace NumeradorWord
                 wordApp.ScreenUpdating = false;
 
                 doc = wordApp.Documents.Open(
-                    FileName: fullOutput,
+                    FileName: workingPath,
                     ConfirmConversions: false,
                     ReadOnly: false,
                     AddToRecentFiles: false,
@@ -501,7 +493,7 @@ namespace NumeradorWord
                     }
                 }
 
-                doc.Save();
+                SaveToOutput(doc, workingPath, fullOutput);
                 if (onProgress != null) onProgress(100, 100, "Numeração removida com sucesso!");
 
                 return new ApplyResult
@@ -516,6 +508,7 @@ namespace NumeradorWord
             finally
             {
                 CloseWordQuietly(doc, wordApp);
+                DeleteWorkingCopy(workingPath, fullOutput);
             }
         }
 
@@ -562,6 +555,50 @@ namespace NumeradorWord
             {
                 CloseWordQuietly(doc, wordApp);
             }
+        }
+
+        /// <summary>
+        /// Devolve o arquivo que o Word deve editar. Com o mesmo formato, é o próprio destino. Com formato
+        /// diferente, é uma cópia temporária no formato de origem, convertida depois por SaveToOutput.
+        /// </summary>
+        private static string PrepareWorkingCopy(string fullSource, string fullOutput)
+        {
+            string outDir = Path.GetDirectoryName(fullOutput);
+            if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir))
+            {
+                Directory.CreateDirectory(outDir);
+            }
+
+            if (string.Equals(fullSource, fullOutput, StringComparison.OrdinalIgnoreCase))
+            {
+                return fullOutput;
+            }
+
+            string sourceExt = Path.GetExtension(fullSource);
+            string workingPath = string.Equals(sourceExt, Path.GetExtension(fullOutput), StringComparison.OrdinalIgnoreCase)
+                ? fullOutput
+                : Path.Combine(Path.GetTempPath(), "numword_work_" + Guid.NewGuid().ToString("N") + sourceExt);
+            File.Copy(fullSource, workingPath, true);
+            return workingPath;
+        }
+
+        private static void SaveToOutput(dynamic doc, string workingPath, string fullOutput)
+        {
+            if (string.Equals(workingPath, fullOutput, StringComparison.OrdinalIgnoreCase))
+            {
+                doc.Save();
+                return;
+            }
+
+            string ext = Path.GetExtension(fullOutput).ToLowerInvariant();
+            int format = ext == ".doc" ? wdFormatDocument97 : (ext == ".rtf" ? wdFormatRtf : wdFormatXmlDocument);
+            doc.SaveAs2(FileName: fullOutput, FileFormat: format, AddToRecentFiles: false);
+        }
+
+        private static void DeleteWorkingCopy(string workingPath, string fullOutput)
+        {
+            if (string.Equals(workingPath, fullOutput, StringComparison.OrdinalIgnoreCase)) return;
+            try { File.Delete(workingPath); } catch { }
         }
 
         private static bool IsSingleContiguousRange(List<PageNumberAssignment> numbered)

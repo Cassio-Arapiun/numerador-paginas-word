@@ -549,7 +549,7 @@ namespace NumeradorWord
 
             _btnSelect = new ModernButton
             {
-                Text = "Abrir documento Word",
+                Text = "Abrir documento",
                 Variant = ButtonVariant.Primary,
                 BorderRadius = AppTheme.S(8, _scale),
                 HorizontalPad = 20,
@@ -640,7 +640,7 @@ namespace NumeradorWord
             {
                 TextRenderer.DrawText(
                     g,
-                    "Arraste seu documento Word aqui",
+                    "Arraste seu documento aqui",
                     fTitle,
                     titleRect,
                     AppTheme.TextPrimary,
