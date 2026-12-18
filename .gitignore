@@ -1,0 +1,24 @@
+# Binários compilados e instaladores (publicados via GitHub Releases)
+NumeradorWord.exe
+TestRunner.exe
+dist/
+*.msi
+*.cab
+setup.inf
+setup.rpt
+*.pdb
+*.user
+*.suo
+*.tmp
+~$*.docx
+~$*.doc
+
+# Pastas de IDE / build
+bin/
+obj/
+.vs/
+.vscode/
+
+# Arquivos locais não pertencentes ao código-fonte
+manual.pdf
+*.log
