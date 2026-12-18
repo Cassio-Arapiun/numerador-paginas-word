@@ -11,6 +11,7 @@ $srcFiles = @(
     (Join-Path $root "src\AssemblyInfo.cs"),
     (Join-Path $root "src\Models.cs"),
     (Join-Path $root "src\AppSettings.cs"),
+    (Join-Path $root "src\TitleDetector.cs"),
     (Join-Path $root "src\NumberingCalculator.cs"),
     (Join-Path $root "src\WordComService.cs"),
     (Join-Path $root "src\OpenXmlFallbackService.cs"),

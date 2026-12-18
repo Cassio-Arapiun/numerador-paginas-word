@@ -31,6 +31,8 @@ namespace NumeradorWord.Tests
 
             Run("UnselectLeadingPages_KeepsOtherChoices", Test_UnselectLeadingPages_KeepsOtherChoices);
             Run("SelectFrom_ParityCountsFromStartPage", Test_SelectFrom_ParityCountsFromStartPage);
+            Run("TitleDetector_SourcesAndExclusions", Test_TitleDetector_SourcesAndExclusions);
+            Run("TitleDetector_ContinuationAndFallback", Test_TitleDetector_ContinuationAndFallback);
             Run("AppSettings_RoundTripAndFallback", Test_AppSettings_RoundTripAndFallback);
 
             Run("ToRoman_StandardAndBoundaryValues", Test_ToRoman_StandardAndBoundaryValues);
@@ -382,6 +384,49 @@ namespace NumeradorWord.Tests
             AssertTrue(pages[5].IsSelected && !pages[6].IsSelected && pages[7].IsSelected && pages[9].IsSelected, "6, 8, 10");
             AssertEqual(2, NumberingCalculator.SelectFrom(pages, 6, PageParity.Odd), "Odd from 6");
             AssertEqual(5, NumberingCalculator.SelectFrom(pages, 6, PageParity.All), "All from 6");
+        }
+
+        private static ParagraphInfo Para(int page, string text, float size = 12f, bool bold = false, int level = 10, bool table = false, string style = "")
+        {
+            return new ParagraphInfo { Page = page, Text = text, FontSize = size, Bold = bold, OutlineLevel = level, InTable = table, StyleName = style };
+        }
+
+        private static void Test_TitleDetector_SourcesAndExclusions()
+        {
+            string body = "Um parágrafo de corpo de texto suficientemente longo para definir o tamanho predominante.";
+            var list = new List<ParagraphInfo>
+            {
+                Para(1, "UNIVERSIDADE FEDERAL", 14, true), Para(1, "Meu Trabalho", 18, true), Para(1, ""),
+                Para(2, "1 INTRODUÇÃO\t5", 12, true), Para(2, "2 Método ........ 9", 12, true), Para(2, "Entrada", 12, true, 1, false, "Sumário 1"),
+                Para(3, "Contexto do estudo", 12, false, 2), Para(3, body), Para(3, "Título grande", 16),
+                Para(4, "1.1 Objetivos", 12, true), Para(4, "1. item de lista.", 12, true), Para(4, "Célula", 16, true, 10, true), Para(4, body),
+                Para(5, ""), Para(5, "Um olhar sobre o campo", 16), Para(5, body),
+                Para(6, "REFERÊNCIAS", 12), Para(6, body),
+                Para(7, "Introdução", 12), Para(7, body)
+            };
+            var found = TitleDetector.Detect(list, 7);
+            AssertEqual(0, found[0].Count, "Cover: institutional and visual excluded");
+            AssertEqual(0, found[1].Count, "TOC entries excluded");
+            AssertEqual(1, found[2].Count, "Structure drops visual noise");
+            AssertEqual(TitleSource.Structure, found[2][0].Source);
+            AssertEqual(1, found[3].Count, "Numbered only, no list item or table cell");
+            AssertEqual(TitleSource.Pattern, found[3][0].Source);
+            AssertEqual(TitleSource.Visual, found[4][0].Source);
+            AssertEqual("REFERÊNCIAS", found[5][0].Text);
+            AssertEqual(0, found[6].Count, "Known section without emphasis");
+        }
+
+        private static void Test_TitleDetector_ContinuationAndFallback()
+        {
+            var pages = CreateSamplePages(3);
+            pages[0].HeadingPreview = "Capa";
+            foreach (var p in pages) p.Titles = new List<TitleCandidate>();
+            pages[1].Titles.Add(new TitleCandidate { Text = "Método", Source = TitleSource.Structure });
+            AssertEqual("Capa", TitleDetector.Describe(pages, 0), "No previous title: content");
+            AssertEqual("Método  [estrutura do Word]", TitleDetector.Describe(pages, 1));
+            AssertEqual("Método (continuação)", TitleDetector.Describe(pages, 2));
+            pages[1].Titles[0].Enabled = false;
+            AssertEqual(pages[2].HeadingPreview, TitleDetector.Describe(pages, 2), "Unchecked title is ignored");
         }
 
         private static void Test_AppSettings_RoundTripAndFallback()

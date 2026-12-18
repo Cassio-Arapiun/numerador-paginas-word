@@ -50,6 +50,8 @@ namespace NumeradorWord
         private ModernButton _btnSelInvert;
         private NumericUpDown _numFromPage;
         private ComboBox _cmbParity;
+        private SegmentedControl _segView;
+        private ToolStripItem _mnuReviewTitles;
         private ModernButton _btnApplyFrom;
         private TextBox _txtRange;
         private ModernButton _btnApplyRange;
@@ -551,7 +553,7 @@ namespace NumeradorWord
             grpRange.Controls.AddRange(new Control[] { lblRange, _txtRange, _btnApplyRange });
             _toolTip.SetToolTip(_btnApplyRange, "Marca somente as páginas do intervalo digitado.");
 
-            _quickFlow.Controls.AddRange(new Control[] { _btnSelAll, _btnSelNone, _btnSelInvert, grpFrom, grpRange });
+            _quickFlow.Controls.AddRange(new Control[] { _btnSelAll, _btnSelNone, _btnSelInvert, grpFrom, grpRange, BuildViewToggle() });
             _quickBarHost.Controls.Add(_quickFlow);
             _quickBarHost.Resize += (s, e) => AdjustQuickBarHeight();
 
@@ -705,6 +707,8 @@ namespace NumeradorWord
             rowMenu.Items.Add(new ToolStripSeparator());
             rowMenu.Items.Add("Personalizar texto desta página...", null, (s, e) => PromptCustomTextForSelectedRow());
             rowMenu.Items.Add("Limpar texto personalizado", null, (s, e) => ClearCustomTextForSelectedRow());
+            _mnuReviewTitles = rowMenu.Items.Add("Revisar títulos desta página...", null, (s, e) => ReviewTitlesForSelectedRow());
+            rowMenu.Opening += (s, e) => _mnuReviewTitles.Enabled = HasTitles();
             _gridPages.ContextMenuStrip = rowMenu;
 
             _gridPages.CellMouseDown += (s, e) =>
@@ -717,7 +721,9 @@ namespace NumeradorWord
             };
             _gridPages.CellDoubleClick += (s, e) =>
             {
-                if (e.RowIndex >= 0 && e.ColumnIndex > 0) PromptCustomTextForSelectedRow();
+                if (e.RowIndex < 0 || e.ColumnIndex <= 0) return;
+                if (_gridPages.Columns[e.ColumnIndex].Name == "ColContent" && _segView.SelectedIndex == 1) ReviewTitlesForSelectedRow();
+                else PromptCustomTextForSelectedRow();
             };
             _gridPages.CurrentCellDirtyStateChanged += (s, e) =>
             {
@@ -1271,6 +1277,8 @@ namespace NumeradorWord
             try
             {
                 _gridPages.Rows.Clear();
+                _segView.SelectedIndex = 0;
+                _gridPages.Columns["ColContent"].HeaderText = "Conteúdo";
 
                 bool hasDoc = _docInfo != null;
                 _dropZone.Visible = !hasDoc;
@@ -1318,6 +1326,176 @@ namespace NumeradorWord
             AdjustQuickBarHeight();
             UpdatePreviewAndSummary();
             UpdateUiState();
+        }
+
+        // ==================== Titles / Chapters ====================
+
+        private Control BuildViewToggle()
+        {
+            _segView = new SegmentedControl
+            {
+                Items = new[] { "Conteúdo", "Títulos/Capítulos" },
+                Width = S(250),
+                Height = S(28),
+                Margin = new Padding(S(6), S(1), 0, S(4))
+            };
+            _toolTip.SetToolTip(_segView,
+                "Títulos/Capítulos: procura títulos em cada página.\n" +
+                "Clique duas vezes em um título para revisar, corrigir ou desmarcar.");
+            _segView.SelectedIndexChanged += (s, e) => OnViewChanged();
+            return _segView;
+        }
+
+        private bool HasTitles()
+        {
+            return _docInfo != null && _docInfo.Pages.Count > 0 && _docInfo.Pages[0].Titles != null;
+        }
+
+        private void OnViewChanged()
+        {
+            if (_suppressEvents || _docInfo == null || _isBusy) return;
+            if (_segView.SelectedIndex == 1 && !HasTitles()) DetectTitlesAsync();
+            else RefreshContentColumn();
+        }
+
+        private void DetectTitlesAsync()
+        {
+            if (!WordComService.IsWordInstalled())
+            {
+                _segView.SelectedIndex = 0;
+                MessageBox.Show(this, "Microsoft Word é necessário para detectar títulos.", "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            WordDocumentInfo doc = _docInfo;
+            SetBusy(true, "Procurando títulos...");
+            RunOnStaThread(() =>
+            {
+                try
+                {
+                    List<ParagraphInfo> paragraphs = WordComService.ReadParagraphs(
+                        doc.FilePath, doc.TotalPages, (cur, max, msg) => ReportProgress(cur, msg));
+                    List<List<TitleCandidate>> titles = TitleDetector.Detect(paragraphs, doc.Pages.Count);
+
+                    SafeInvoke(() =>
+                    {
+                        for (int i = 0; i < doc.Pages.Count; i++) doc.Pages[i].Titles = titles[i];
+                        int found = 0;
+                        foreach (List<TitleCandidate> page in titles) found += page.Count;
+                        SetBusy(false, found > 0 ? found + " título(s) encontrado(s)." : "Nenhum título encontrado.");
+                        RefreshContentColumn();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    SafeInvoke(() =>
+                    {
+                        SetBusy(false, "Falha ao procurar títulos.", true);
+                        _segView.SelectedIndex = 0;
+                        MessageBox.Show(this, "Não foi possível procurar títulos.\n\nDetalhes: " + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    });
+                }
+            });
+        }
+
+        private void RefreshContentColumn()
+        {
+            if (_docInfo == null) return;
+            bool titles = _segView.SelectedIndex == 1 && HasTitles();
+            _gridPages.Columns["ColContent"].HeaderText = titles ? "Títulos/Capítulos" : "Conteúdo";
+            _suppressEvents = true;
+            try
+            {
+                for (int i = 0; i < _gridPages.Rows.Count && i < _docInfo.Pages.Count; i++)
+                {
+                    _gridPages.Rows[i].Cells["ColContent"].Value = titles
+                        ? TitleDetector.Describe(_docInfo.Pages, i)
+                        : _docInfo.Pages[i].HeadingPreview;
+                }
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
+        }
+
+        private void ReviewTitlesForSelectedRow()
+        {
+            int idx = GetSelectedRowIndex();
+            if (_isBusy || !HasTitles() || idx < 0 || idx >= _docInfo.Pages.Count) return;
+            WordPageInfo page = _docInfo.Pages[idx];
+
+            using (var dlg = new Form())
+            {
+                dlg.Text = "Títulos da página " + page.PageNumber;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.ShowInTaskbar = false;
+                dlg.BackColor = Color.White;
+                dlg.ClientSize = new Size(S(620), S(280));
+                dlg.Font = new Font("Segoe UI", 9.2f);
+
+                var grid = new DataGridView
+                {
+                    Dock = DockStyle.Fill,
+                    BackgroundColor = Color.White,
+                    BorderStyle = BorderStyle.None,
+                    RowHeadersVisible = false,
+                    AllowUserToResizeRows = false,
+                    AllowUserToDeleteRows = false
+                };
+                grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Usar", Width = S(50) });
+                grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Título (editável)", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
+                grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Origem", Width = S(150), ReadOnly = true });
+                foreach (TitleCandidate c in page.Titles)
+                {
+                    int row = grid.Rows.Add(c.Enabled, c.Text, c.SourceLabel);
+                    grid.Rows[row].Tag = c;
+                }
+                grid.DefaultValuesNeeded += (s, e) =>
+                {
+                    e.Row.Cells[0].Value = true;
+                    e.Row.Cells[2].Value = "manual";
+                };
+
+                var bar = new FlowLayoutPanel
+                {
+                    Dock = DockStyle.Bottom,
+                    Height = S(50),
+                    FlowDirection = FlowDirection.RightToLeft,
+                    Padding = new Padding(S(8))
+                };
+                var btnCancel = new ModernButton { Text = "Cancelar", Variant = ButtonVariant.Secondary };
+                btnCancel.FitToText(_dpi, 32, 86);
+                btnCancel.Click += (s, e) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+                var btnOk = new ModernButton { Text = "OK", Variant = ButtonVariant.Primary };
+                btnOk.FitToText(_dpi, 32, 86);
+                btnOk.Click += (s, e) => { grid.EndEdit(); dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+                bar.Controls.Add(btnCancel);
+                bar.Controls.Add(btnOk);
+
+                dlg.Controls.Add(grid);
+                dlg.Controls.Add(bar);
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+                var updated = new List<TitleCandidate>();
+                foreach (DataGridViewRow row in grid.Rows)
+                {
+                    if (row.IsNewRow) continue;
+                    string text = (Convert.ToString(row.Cells[1].Value) ?? string.Empty).Trim();
+                    if (text.Length == 0) continue;
+                    var original = row.Tag as TitleCandidate;
+                    updated.Add(new TitleCandidate
+                    {
+                        Text = text,
+                        Enabled = Convert.ToBoolean(row.Cells[0].Value),
+                        Source = original != null && original.Text == text ? original.Source : TitleSource.Manual
+                    });
+                }
+                page.Titles = updated;
+            }
+            RefreshContentColumn();
         }
 
         // ==================== Selection & Presets ====================
@@ -2110,6 +2288,7 @@ namespace NumeradorWord
             _btnSelInvert.Enabled = !_isBusy && hasDoc;
             _numFromPage.Enabled = !_isBusy && hasDoc;
             _cmbParity.Enabled = !_isBusy && hasDoc;
+            _segView.Enabled = !_isBusy && hasDoc;
             _btnApplyFrom.Enabled = !_isBusy && hasDoc;
             _txtRange.Enabled = !_isBusy && hasDoc;
             _btnApplyRange.Enabled = !_isBusy && hasDoc;

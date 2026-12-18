@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -30,6 +31,7 @@ namespace NumeradorWord
         private const int wdAlignParagraphCenter = 1;
         private const int wdAlignParagraphRight = 2;
         private const int wdExportFormatPDF = 17;
+        private const int wdWithInTable = 12;
         private const int wdFormatDocument97 = 0;
         private const int wdFormatRtf = 6;
         private const int wdFormatXmlDocument = 12;
@@ -164,6 +166,103 @@ namespace NumeradorWord
 
                 if (onProgress != null) onProgress(100, 100, "Leitura concluída: " + totalPages + " página(s).");
                 return info;
+            }
+            finally
+            {
+                CloseWordQuietly(doc, wordApp);
+            }
+        }
+
+        /// <summary>Lê os parágrafos do corpo (sem cabeçalhos, rodapés e caixas de texto) para detectar títulos.</summary>
+        public static List<ParagraphInfo> ReadParagraphs(
+            string filePath,
+            int totalPages,
+            Action<int, int, string> onProgress = null)
+        {
+            Type wordType = Type.GetTypeFromProgID("Word.Application");
+            if (wordType == null)
+            {
+                throw new InvalidOperationException("Microsoft Word não está instalado neste computador.");
+            }
+
+            dynamic wordApp = null;
+            dynamic doc = null;
+            try
+            {
+                if (onProgress != null) onProgress(5, 100, "Iniciando Microsoft Word...");
+                wordApp = Activator.CreateInstance(wordType);
+                wordApp.Visible = false;
+                wordApp.DisplayAlerts = wdAlertsNone;
+                wordApp.ScreenUpdating = false;
+                doc = wordApp.Documents.Open(
+                    FileName: Path.GetFullPath(filePath),
+                    ConfirmConversions: false,
+                    ReadOnly: true,
+                    AddToRecentFiles: false,
+                    OpenAndRepair: false,
+                    NoEncodingDialog: true);
+                doc.Repaginate();
+
+                var pageStarts = new List<int>();
+                for (int p = 1; p <= totalPages; p++)
+                {
+                    pageStarts.Add(Convert.ToInt32(doc.GoTo(wdGoToPage, wdGoToAbsolute, p).Start));
+                }
+
+                var result = new List<ParagraphInfo>();
+                int count = Math.Max(1, Convert.ToInt32(doc.Paragraphs.Count));
+                int index = 0;
+                foreach (dynamic paragraph in doc.Paragraphs)
+                {
+                    if (onProgress != null && index % 25 == 0)
+                    {
+                        onProgress(10 + (int)(index * 85.0 / count), 100, "Procurando títulos...");
+                    }
+                    index++;
+
+                    dynamic range = paragraph.Range;
+                    string raw = range.Text as string ?? string.Empty;
+
+                    // Uma quebra de página no início do parágrafo pertence à página anterior.
+                    int start = Convert.ToInt32(range.Start) + (raw.Length - raw.TrimStart('\f').Length);
+                    int found = pageStarts.BinarySearch(start);
+                    int page = found >= 0 ? found + 1 : ~found;
+
+                    var info = new ParagraphInfo
+                    {
+                        Page = Math.Max(1, page),
+                        Text = raw.Trim('\r', '\n', '\a', '\f', '\v', ' ', '\t')
+                    };
+
+                    if (info.Text.Length > 0)
+                    {
+                        try
+                        {
+                            float size = Convert.ToSingle(range.Font.Size);
+                            info.FontSize = size > 0 && size < 1000 ? size : 0;
+                        }
+                        catch { }
+                    }
+
+                    // Só parágrafos curtos podem ser títulos: evita chamadas COM no corpo do texto.
+                    if (info.Text.Length > 0 && info.Text.Length <= 200)
+                    {
+                        try { info.OutlineLevel = Convert.ToInt32(paragraph.OutlineLevel); } catch { }
+                        try { info.Bold = Convert.ToInt32(range.Font.Bold) == -1; } catch { }
+                        try { info.AllCaps = Convert.ToInt32(range.Font.AllCaps) == -1; } catch { }
+                        try { info.InTable = Convert.ToBoolean(range.Information[wdWithInTable]); } catch { }
+                        try { info.StyleName = Convert.ToString(range.Style.NameLocal); } catch { }
+                        try
+                        {
+                            string number = range.ListFormat.ListString as string ?? string.Empty;
+                            if (number.Any(char.IsDigit)) info.Text = number + " " + info.Text;
+                        }
+                        catch { }
+                    }
+
+                    result.Add(info);
+                }
+                return result;
             }
             finally
             {

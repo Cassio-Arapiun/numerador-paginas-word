@@ -16,7 +16,8 @@
   - Total de páginas;
   - **Palavras** por página (idêntica à barra de status do Word);
   - **Caracteres com espaço** e **sem espaço** em colunas dedicadas lado a lado;
-  - Prévia do conteúdo de cada página (sem cortar títulos).
+  - Prévia do conteúdo de cada página (sem cortar títulos);
+  - Visualização opcional de **Títulos/Capítulos** por página (estrutura do Word ou sugestões por texto e formatação), com revisão manual.
 - **Numeração seletiva página por página**:
   - Caixas de seleção individuais e atalhos rápidos (**Todas**, **Nenhuma**, **Inverter**, **A partir da página X** (todas, pares ou ímpares), **Intervalo personalizado** como `3-8, 10, 12-15`, **Ímpares**, **Pares** e o **Preset TCC/ABNT**);
   - Preferências de numeração lembradas entre execuções e atalhos **Ctrl+O** (abrir) e **Ctrl+S** (salvar);
@@ -46,7 +47,7 @@ O projeto usa o compilador C# e o Windows Installer nativos do Windows (`.NET Fr
 # Compilar o executável (com ícone embutido)
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# Executar a suíte de testes unitários (21 testes)
+# Executar a suíte de testes unitários (23 testes)
 powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
 
 # Gerar o instalador Windows (.msi) em dist\NumeradorWord-v1.0.0.msi
@@ -72,6 +73,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\generate_icon.ps1
 │   ├── Models.cs                  # Modelos de páginas e configurações
 │   ├── AppSettings.cs             # Preferências salvas em %APPDATA%\NumeradorWord
 │   ├── NumberingCalculator.cs     # Motor de numeração, romanos e parser de intervalos
+│   ├── TitleDetector.cs           # Detecção de títulos e capítulos por página
 │   ├── WordComService.cs          # Integração COM com Microsoft Word
 │   └── OpenXmlFallbackService.cs  # Leitor alternativo em OpenXML puro
 ├── tests/
