@@ -52,8 +52,6 @@ namespace NumeradorWord
         public int SectionIndex { get; set; }
         public bool IsSelected { get; set; }
         public string CustomOverride { get; set; }
-        /// <summary>Candidatos a título; null enquanto a detecção não foi executada.</summary>
-        public List<TitleCandidate> Titles { get; set; }
 
         public WordPageInfo()
         {
