@@ -31,7 +31,7 @@
 ## Instalação
 
 ### Instalador Windows (.msi) — Recomendado
-1. Acesse a aba [**Releases**](https://github.com/Cassio-Arapiun/numerador-paginas-word/releases/latest) e baixe **`NumeradorWord-v1.0.0.msi`**.
+1. Acesse a aba [**Releases**](https://github.com/Cassio-Arapiun/numerador-paginas-word/releases/latest) e baixe **`NumeradorWord-v1.1.0.msi`**.
 2. Dê duplo clique no instalador `.msi` para instalar com atalhos no **Menu Iniciar** e na **Área de Trabalho** (com desinstalação limpa pelo Windows).
 
 ### Execução portátil
@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 # Executar a suíte de testes unitários (21 testes)
 powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
 
-# Gerar o instalador Windows (.msi) em dist\NumeradorWord-v1.0.0.msi
+# Gerar o instalador Windows (.msi) em dist\NumeradorWord-v1.1.0.msi
 powershell -ExecutionPolicy Bypass -File .\scripts\build_msi.ps1
 
 # Regerar o ícone multi-resolução (assets/app.ico)
